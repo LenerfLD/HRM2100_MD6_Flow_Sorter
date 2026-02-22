@@ -1,0 +1,521 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>The Communication Flow Sorter</title>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#FFE600',
+                        gradStart: '#FFF56D',
+                        gradEnd: '#FEEB00',
+                        black: '#000000',
+                        white: '#FFFFFF',
+                        accentBlue: '#0094FF',
+                        accentPurple: '#7E2EEF',
+                        accentPink: '#FF2D7A',
+                        accentGreen: '#8DDE00'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    boxShadow: {
+                        'soft': '0 10px 40px -10px rgba(0,0,0,0.08)',
+                        'card': '0 4px 15px rgba(0,0,0,0.05)',
+                        'floating': '0 15px 35px rgba(0,0,0,0.15)'
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            background-color: #F8F9FA;
+            color: #000000;
+            /* Prevent pull-to-refresh on mobile */
+            overscroll-behavior-y: contain; 
+        }
+        
+        .gradient-bg {
+            background: linear-gradient(135deg, #FFF56D 0%, #FEEB00 100%);
+        }
+        
+        .yellow-highlight {
+            background-color: #FFE600;
+            padding: 0 4px;
+            border-radius: 2px;
+            font-weight: bold;
+        }
+
+        /* Icon accent styling */
+        .icon-accent-wrapper {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .icon-accent-fill {
+            position: absolute;
+            background-color: #FFE600;
+            border-radius: 50%;
+            width: 55%;
+            height: 55%;
+            z-index: 0;
+            transform: translate(15%, 15%);
+        }
+        .icon-accent-wrapper svg {
+            position: relative;
+            z-index: 1;
+        }
+
+        /* Drag and Drop Styles */
+        .draggable-card {
+            touch-action: none; /* Prevent scrolling when touching cards */
+            cursor: grab;
+            transition: transform 0.2s, box-shadow 0.2s;
+            background: white;
+            border: 2px solid transparent;
+        }
+        .draggable-card:active {
+            cursor: grabbing;
+        }
+        .draggable-card.dragging {
+            opacity: 0; /* Hide original while dragging clone */
+        }
+        
+        /* Drop Zones */
+        .drop-zone {
+            border: 2px dashed #CBD5E1;
+            transition: all 0.2s ease;
+            min-height: 120px;
+        }
+        .drop-zone.drag-over {
+            background-color: rgba(255, 230, 0, 0.1);
+            border-color: #FFE600;
+            border-style: solid;
+        }
+
+        /* States */
+        .card-correct {
+            background-color: #f4fadc !important;
+            border-color: #8DDE00 !important;
+            cursor: default !important;
+            box-shadow: none !important;
+            transform: none !important;
+        }
+        
+        /* Animations */
+        .fade-in {
+            animation: fadeIn 0.4s ease-out forwards;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(15px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .shake {
+            animation: shake 0.5s cubic-bezier(.36,.07,.19,.97) both;
+            border-color: #FF2D7A !important;
+        }
+        @keyframes shake {
+            10%, 90% { transform: translate3d(-1px, 0, 0); }
+            20%, 80% { transform: translate3d(2px, 0, 0); }
+            30%, 50%, 70% { transform: translate3d(-4px, 0, 0); }
+            40%, 60% { transform: translate3d(4px, 0, 0); }
+        }
+
+        /* Toast Hint */
+        #hint-toast {
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            transform: translateY(20px);
+            opacity: 0;
+            pointer-events: none;
+        }
+        #hint-toast.show {
+            transform: translateY(0);
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col font-sans selection:bg-primary selection:text-black">
+
+    <!-- Header -->
+    <header class="gradient-bg py-5 px-6 shadow-sm border-b-2 border-black flex items-center justify-center z-10 relative">
+        <div class="flex items-center gap-3 max-w-5xl mx-auto w-full justify-center">
+            <div class="icon-accent-wrapper w-8 h-8">
+                <div class="icon-accent-fill"></div>
+                <i data-lucide="network" class="w-8 h-8 text-black"></i>
+            </div>
+            <h1 class="text-xl md:text-2xl font-extrabold tracking-tight uppercase text-center">Communication Flow Sorter</h1>
+        </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="flex-grow flex items-start justify-center p-4 md:p-6 w-full max-w-6xl mx-auto relative overflow-hidden">
+        
+        <!-- INTRO SCREEN -->
+        <div id="intro-screen" class="w-full max-w-2xl bg-white rounded-2xl shadow-soft p-8 md:p-12 text-center border border-gray-200 fade-in mt-4 md:mt-10 mx-auto">
+            <div class="icon-accent-wrapper w-20 h-20 mx-auto mb-6">
+                <div class="icon-accent-fill" style="width: 70%; height: 70%; transform: translate(15%, 15%);"></div>
+                <i data-lucide="users" class="w-20 h-20 text-black"></i>
+            </div>
+            <h2 class="text-3xl md:text-4xl font-extrabold mb-4 text-black">Information Architecture</h2>
+            <p class="text-lg text-gray-700 mb-8 font-medium leading-relaxed">
+                You are an <span class="yellow-highlight text-black">HR Professional</span> ensuring precise information flow. 
+                You will be presented with 4 different Communication Scenarios. Drag and drop each scenario into its correct Communication Direction bucket.
+            </p>
+            <button onclick="startGame()" class="gradient-bg border-2 border-black text-black font-bold text-lg py-4 px-10 rounded-xl hover:bg-primary hover:shadow-lg transition-all inline-flex items-center justify-center gap-2 w-full sm:w-auto">
+                Start Sorting <i data-lucide="arrow-right" class="w-5 h-5"></i>
+            </button>
+        </div>
+
+        <!-- GAME SCREEN -->
+        <div id="game-screen" class="w-full hidden fade-in flex flex-col gap-6 lg:gap-8 h-full">
+            
+            <!-- Instructions -->
+            <div class="text-center md:text-left bg-white p-4 rounded-xl border border-gray-200 shadow-sm">
+                <p class="font-bold text-sm md:text-base text-gray-600 flex items-center justify-center md:justify-start gap-2">
+                    <i data-lucide="mouse-pointer-click" class="w-5 h-5 text-accentBlue"></i>
+                    Drag the scenario cards below into the correct directional bucket.
+                </p>
+            </div>
+
+            <!-- Top: 4 Drop Zones -->
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" id="drop-zones-container">
+                <!-- Zones generated via JS -->
+            </div>
+
+            <!-- Bottom: 4 Draggable Cards -->
+            <div class="mt-2 bg-gray-100 p-4 md:p-6 rounded-2xl border-2 border-gray-200">
+                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+                    <i data-lucide="layers" class="w-4 h-4"></i> Communication Scenarios
+                </h3>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4" id="cards-container">
+                    <!-- Cards generated via JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- COMPLETION SCREEN -->
+        <div id="end-screen" class="w-full max-w-2xl bg-white rounded-2xl shadow-soft p-8 md:p-12 text-center border border-gray-200 hidden fade-in mt-4 md:mt-10 mx-auto">
+            <div class="icon-accent-wrapper w-24 h-24 mx-auto mb-6">
+                <div class="icon-accent-fill" style="width: 70%; height: 70%; transform: translate(15%, 15%);"></div>
+                <i data-lucide="check-square" class="w-24 h-24 text-black"></i>
+            </div>
+            <h2 class="text-3xl md:text-4xl font-extrabold mb-4 text-black">Perfect Sort!</h2>
+            <p class="text-lg text-gray-700 mb-8 font-medium">
+                Excellent work! By accurately identifying Upward, Downward, Diagonal, and Horizontal flows, you help maintain a healthy, transparent organizational structure.
+            </p>
+            <button onclick="resetGame()" class="bg-white border-2 border-black text-black font-bold text-lg py-4 px-8 rounded-xl hover:bg-gray-50 transition-all inline-flex items-center justify-center gap-2">
+                <i data-lucide="rotate-ccw" class="w-5 h-5"></i> Restart Sorting
+            </button>
+        </div>
+
+        <!-- Floating Hint Toast -->
+        <div id="hint-toast" class="fixed bottom-8 left-1/2 transform -translate-x-1/2 z-50 bg-white border-2 border-accentPink shadow-floating rounded-xl p-4 md:p-5 flex items-start gap-3 max-w-[90%] md:max-w-md w-full">
+            <i data-lucide="alert-circle" class="w-6 h-6 text-accentPink flex-shrink-0 mt-0.5"></i>
+            <div>
+                <h4 class="font-extrabold text-accentPink text-sm uppercase tracking-wide mb-1">Incorrect Placement</h4>
+                <p id="hint-text" class="text-sm md:text-base font-medium text-gray-800 leading-snug"></p>
+            </div>
+        </div>
+
+    </main>
+
+    <script>
+        // Content Data
+        const zonesData = [
+            { id: "Upward", title: "Upward", icon: "arrow-up" },
+            { id: "Downward", title: "Downward", icon: "arrow-down" },
+            { id: "Diagonal", title: "Diagonal", icon: "arrow-up-right" },
+            { id: "Horizontal", title: "Horizontal", icon: "arrow-right" }
+        ];
+
+        const cardsData = [
+            {
+                id: "card-1",
+                text: "An employee submitting an anonymous satisfaction survey to HR.",
+                correctZone: "Upward",
+                hint: "Remember, this flows from lower levels up to management."
+            },
+            {
+                id: "card-2",
+                text: "Upper management sending out new safety training programs to the team.",
+                correctZone: "Downward",
+                hint: "Remember, this flows from upper management down to lower levels."
+            },
+            {
+                id: "card-3",
+                text: "A cashier communicating directly with a marketing manager about a promotional issue.",
+                correctZone: "Diagonal",
+                hint: "Remember, this crosses both organizational levels and departmental lines."
+            },
+            {
+                id: "card-4",
+                text: "An operations manager collaborating with a finance manager on a shared project.",
+                correctZone: "Horizontal",
+                hint: "Remember, this occurs between peers at the exact same level."
+            }
+        ];
+
+        let correctPlacements = 0;
+        let hintTimeout;
+
+        // DOM Elements
+        const introScreen = document.getElementById('intro-screen');
+        const gameScreen = document.getElementById('game-screen');
+        const endScreen = document.getElementById('end-screen');
+        const dropZonesContainer = document.getElementById('drop-zones-container');
+        const cardsContainer = document.getElementById('cards-container');
+        const hintToast = document.getElementById('hint-toast');
+        const hintText = document.getElementById('hint-text');
+
+        // Initialize UI
+        function initUI() {
+            lucide.createIcons();
+        }
+
+        function startGame() {
+            introScreen.classList.add('hidden');
+            gameScreen.classList.remove('hidden');
+            setupGame();
+        }
+
+        function setupGame() {
+            correctPlacements = 0;
+            dropZonesContainer.innerHTML = '';
+            cardsContainer.innerHTML = '';
+            hintToast.classList.remove('show');
+
+            // Render Zones
+            zonesData.forEach(zone => {
+                const zoneEl = document.createElement('div');
+                zoneEl.className = "drop-zone bg-white rounded-xl p-4 flex flex-col items-center justify-center text-center relative overflow-hidden";
+                zoneEl.dataset.zone = zone.id;
+                zoneEl.innerHTML = `
+                    <div class="bg-gray-50 w-full h-full absolute inset-0 -z-10"></div>
+                    <div class="icon-accent-wrapper w-10 h-10 mb-3">
+                        <div class="icon-accent-fill" style="width: 50%; height: 50%;"></div>
+                        <i data-lucide="${zone.icon}" class="w-8 h-8 text-black"></i>
+                    </div>
+                    <h3 class="font-extrabold text-lg text-black uppercase tracking-wide">${zone.title}</h3>
+                    <div class="dropped-cards-container w-full mt-3 flex flex-col gap-2 min-h-[10px]"></div>
+                `;
+                dropZonesContainer.appendChild(zoneEl);
+                setupDropZoneEvents(zoneEl);
+            });
+
+            // Render Cards (Shuffled)
+            const shuffledCards = [...cardsData].sort(() => Math.random() - 0.5);
+            shuffledCards.forEach(card => {
+                const cardEl = document.createElement('div');
+                cardEl.className = "draggable-card shadow-card p-4 rounded-xl flex items-start gap-3 touch-manipulation select-none";
+                cardEl.draggable = true;
+                cardEl.dataset.id = card.id;
+                cardEl.dataset.target = card.correctZone;
+                cardEl.dataset.hint = card.hint;
+                cardEl.id = card.id;
+                
+                cardEl.innerHTML = `
+                    <div class="mt-1 cursor-grab text-gray-400 hidden sm:block">
+                        <i data-lucide="grip-vertical" class="w-5 h-5"></i>
+                    </div>
+                    <p class="font-medium text-sm md:text-base leading-snug flex-grow">${card.text}</p>
+                `;
+                cardsContainer.appendChild(cardEl);
+                setupDraggableEvents(cardEl);
+            });
+
+            lucide.createIcons();
+        }
+
+        // --- Drag and Drop Logic (Mouse & Touch) ---
+        let draggedElement = null;
+        let cloneElement = null;
+
+        function setupDraggableEvents(card) {
+            // Desktop HTML5 Drag Events
+            card.addEventListener('dragstart', (e) => {
+                draggedElement = card;
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', card.id);
+                setTimeout(() => card.classList.add('opacity-50'), 0);
+            });
+
+            card.addEventListener('dragend', () => {
+                card.classList.remove('opacity-50');
+                draggedElement = null;
+                document.querySelectorAll('.drop-zone').forEach(z => z.classList.remove('drag-over'));
+            });
+
+            // Mobile Touch Events (Custom Implementation for compatibility)
+            card.addEventListener('touchstart', handleTouchStart, { passive: false });
+            card.addEventListener('touchmove', handleTouchMove, { passive: false });
+            card.addEventListener('touchend', handleTouchEnd);
+        }
+
+        function setupDropZoneEvents(zone) {
+            // HTML5 Drop Events
+            zone.addEventListener('dragover', (e) => {
+                e.preventDefault();
+                zone.classList.add('drag-over');
+            });
+
+            zone.addEventListener('dragleave', () => {
+                zone.classList.remove('drag-over');
+            });
+
+            zone.addEventListener('drop', (e) => {
+                e.preventDefault();
+                zone.classList.remove('drag-over');
+                const cardId = e.dataTransfer.getData('text/plain');
+                const card = document.getElementById(cardId);
+                if (card) {
+                    evaluateDrop(card, zone);
+                }
+            });
+        }
+
+        // --- Custom Touch Drag Implementation ---
+        function handleTouchStart(e) {
+            if (e.target.closest('.card-correct')) return; // Ignore if already locked
+            draggedElement = this;
+            
+            // Create a visual clone for dragging
+            const rect = draggedElement.getBoundingClientRect();
+            cloneElement = draggedElement.cloneNode(true);
+            cloneElement.style.position = 'fixed';
+            cloneElement.style.top = `${rect.top}px`;
+            cloneElement.style.left = `${rect.left}px`;
+            cloneElement.style.width = `${rect.width}px`;
+            cloneElement.style.zIndex = '1000';
+            cloneElement.style.opacity = '0.9';
+            cloneElement.style.boxShadow = '0 15px 35px rgba(0,0,0,0.15)';
+            cloneElement.style.pointerEvents = 'none'; // So elementFromPoint works
+            
+            document.body.appendChild(cloneElement);
+            draggedElement.classList.add('dragging');
+        }
+
+        function handleTouchMove(e) {
+            if (!cloneElement) return;
+            e.preventDefault(); // Prevent scrolling while dragging
+
+            const touch = e.touches[0];
+            const rect = draggedElement.getBoundingClientRect();
+            
+            // Center clone on finger
+            cloneElement.style.top = `${touch.clientY - (rect.height / 2)}px`;
+            cloneElement.style.left = `${touch.clientX - (rect.width / 2)}px`;
+
+            // Highlight drop zones visually
+            const elementBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+            const dropZone = elementBelow ? elementBelow.closest('.drop-zone') : null;
+            
+            document.querySelectorAll('.drop-zone').forEach(z => {
+                if (z === dropZone) {
+                    z.classList.add('drag-over');
+                } else {
+                    z.classList.remove('drag-over');
+                }
+            });
+        }
+
+        function handleTouchEnd(e) {
+            if (!cloneElement || !draggedElement) return;
+
+            const touch = e.changedTouches[0];
+            const elementBelow = document.elementFromPoint(touch.clientX, touch.clientY);
+            const dropZone = elementBelow ? elementBelow.closest('.drop-zone') : null;
+
+            // Cleanup clone
+            document.body.removeChild(cloneElement);
+            cloneElement = null;
+            draggedElement.classList.remove('dragging');
+            document.querySelectorAll('.drop-zone').forEach(z => z.classList.remove('drag-over'));
+
+            if (dropZone) {
+                evaluateDrop(draggedElement, dropZone);
+            }
+            draggedElement = null;
+        }
+
+        // --- Evaluation Logic ---
+        function evaluateDrop(card, zone) {
+            const isCorrect = card.dataset.target === zone.dataset.zone;
+            const container = zone.querySelector('.dropped-cards-container');
+
+            if (isCorrect) {
+                // Correct Flow
+                card.draggable = false;
+                card.removeEventListener('touchstart', handleTouchStart);
+                card.removeEventListener('touchmove', handleTouchMove);
+                card.removeEventListener('touchend', handleTouchEnd);
+                
+                card.className = "card-correct p-3 rounded-lg flex items-start gap-2 text-sm md:text-xs animate-fadeIn mt-2";
+                card.innerHTML = `
+                    <i data-lucide="check-circle-2" class="w-5 h-5 text-accentGreen flex-shrink-0 mt-0.5"></i>
+                    <p class="font-bold text-[#3b5e00] leading-tight">${card.querySelector('p').innerText}</p>
+                `;
+                
+                container.appendChild(card);
+                lucide.createIcons();
+                correctPlacements++;
+
+                if (correctPlacements === cardsData.length) {
+                    setTimeout(endGame, 500);
+                }
+            } else {
+                // Incorrect Flow
+                card.classList.add('shake');
+                showHint(card.dataset.hint);
+                
+                setTimeout(() => {
+                    card.classList.remove('shake');
+                }, 500);
+            }
+        }
+
+        function showHint(text) {
+            clearTimeout(hintTimeout);
+            hintText.textContent = text;
+            hintToast.classList.add('show');
+            
+            hintTimeout = setTimeout(() => {
+                hintToast.classList.remove('show');
+            }, 3500);
+        }
+
+        function endGame() {
+            gameScreen.classList.add('hidden');
+            endScreen.classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function resetGame() {
+            endScreen.classList.add('hidden');
+            setupGame();
+            gameScreen.classList.remove('hidden');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // Start
+        initUI();
+    </script>
+</body>
+</html>
